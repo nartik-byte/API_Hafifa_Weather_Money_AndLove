@@ -5,26 +5,47 @@
 <title>מתכנן טיולים</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; }
-  input, button { font-size: 1rem; padding: 6px 10px; }
+  input, select, button { font-size: 1rem; padding: 6px 10px; }
+  section { margin-bottom: 24px; }
   li { margin: 6px 0; }
 </style>
 </head>
 <body>
-  <h1>תחזית ל-3 ימים</h1>
-  <!-- שורת חיפוש: שם עיר + בחירת מטבע ידנית + כפתור -->
-  <form id="form">
-    <input id="q" placeholder="שם עיר (באנגלית)" required>
-    <select id="cur"><option>USD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>CHF</option></select>
-    <button>חפש</button>
-  </form>
-  <p id="msg"></p>
-  <p id="rate"></p>
-  <ul id="list"></ul>
+  <h1>מתכנן טיולים</h1>
+
+  <!-- בקשה 1: תחזית ל-3 ימים (geocoding ואז תחזית) -->
+  <section>
+    <form id="weatherForm">
+      <input id="q" placeholder="שם עיר (באנגלית)" required> <button>תחזית</button>
+    </form>
+    <p id="msg"></p>
+    <ul id="list"></ul>
+  </section>
+
+  <!-- בקשה 2: שער שקל אחד, בלי קשר לעיר -->
+  <section>
+    <form id="rateForm">
+      <select id="cur"><option>USD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>CHF</option></select>
+      <button>שער</button>
+    </form>
+    <p id="rate"></p>
+  </section>
+
+  <!-- בקשה 3: חגים של מדינה; המפתח מוקלד כאן ולא נשמר בקוד -->
+  <section>
+    <form id="holidayForm">
+      <input id="country" placeholder="קוד מדינה, למשל IL" size="14" required>
+      <input id="key" type="password" placeholder="API key" size="14" required>
+      <button>חגים</button>
+    </form>
+    <p id="hmsg"></p>
+    <ul id="hlist"></ul>
+  </section>
 
 <script>
-// קריאה ל-API: מחזירה JSON, או זורקת שגיאה עם קוד הסטטוס
-async function getJson(url) {
-  const res = await fetch(url);
+// קריאה ל-API: מחזירה JSON, או זורקת שגיאה עם קוד הסטטוס (headers אופציונלי)
+async function getJson(url, headers = {}) {
+  const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`שגיאה, קוד סטטוס: ${res.status}`);
   return res.json();
 }
@@ -46,30 +67,47 @@ async function getRate(currency) {
   return data[0]?.rate ?? null;
 }
 
+// קריאה 4: חגים של מדינה (קוד של 2 אותיות) לשנה הנוכחית; המפתח נשלח ב-header
+function getHolidays(country, apiKey) {
+  return getJson(`https://api.api-ninjas.com/v1/publicholidays?country=${encodeURIComponent(country)}`, { "X-Api-Key": apiKey });
+}
+
 const $ = id => document.getElementById(id);
 
-$("form").onsubmit = async e => {
-  e.preventDefault();
+// מחבר טופס לפעולה: מציג "טוען", ובשגיאה מציג את ההודעה (קוד הסטטוס) באזור של הטופס עצמו
+function bind(formId, outId, action) {
+  $(formId).onsubmit = async e => {
+    e.preventDefault();
+    $(outId).textContent = "טוען...";
+    try { await action(); } catch (err) { $(outId).textContent = err.message; }
+  };
+}
+
+bind("weatherForm", "msg", async () => {
   $("list").innerHTML = "";
-  $("rate").textContent = "";
-  $("msg").textContent = "טוען...";
-  try {
-    // קודם הקואורדינטות, ורק אחר כך מזג האוויר
-    const place = await findCity($("q").value);
-    if (!place) { $("msg").textContent = "העיר לא נמצאה"; return; }
-    const { daily } = await getForecast(place.latitude, place.longitude);
-    $("msg").textContent = `תחזית ל-${place.name}`;
-    // שורה לכל יום: תאריך, מקסימום ומינימום
-    $("list").innerHTML = daily.time.map((t, i) =>
-      `<li>${t} · מקס׳ ${daily.temperature_2m_max[i]}° · מינ׳ ${daily.temperature_2m_min[i]}°</li>`).join("");
-    // שער המטבע שנבחר, מוצג אחרי התחזית
-    const cur = $("cur").value, rate = await getRate(cur);
-    $("rate").textContent = rate ? `1 ₪ = ${rate} ${cur}` : "השער לא נמצא";
-  } catch (err) {
-    // כשל בבקשה: מציגים את קוד הסטטוס (או את הודעת הרשת)
-    $("msg").textContent = err.message;
-  }
-};
+  // קודם הקואורדינטות, ורק אחר כך מזג האוויר
+  const place = await findCity($("q").value);
+  if (!place) { $("msg").textContent = "העיר לא נמצאה"; return; }
+  const { daily } = await getForecast(place.latitude, place.longitude);
+  $("msg").textContent = `תחזית ל-${place.name}`;
+  // שורה לכל יום: תאריך, מקסימום ומינימום
+  $("list").innerHTML = daily.time.map((t, i) =>
+    `<li>${t} · מקס׳ ${daily.temperature_2m_max[i]}° · מינ׳ ${daily.temperature_2m_min[i]}°</li>`).join("");
+});
+
+bind("rateForm", "rate", async () => {
+  const cur = $("cur").value, rate = await getRate(cur);
+  $("rate").textContent = rate ? `1 ₪ = ${rate} ${cur}` : "השער לא נמצא";
+});
+
+bind("holidayForm", "hmsg", async () => {
+  $("hlist").replaceChildren();
+  const holidays = await getHolidays($("country").value, $("key").value);
+  $("hmsg").textContent = `${holidays.length} חגים`;
+  // שורה לכל חג: תאריך, שם בעברית ושם באנגלית (textContent כדי לא להזריק HTML מה-API)
+  $("hlist").replaceChildren(...holidays.map(h =>
+    Object.assign(document.createElement("li"), { textContent: `${h.date} · ${h.local_name} (${h.name})` })));
+});
 </script>
 </body>
 </html>
