@@ -11,9 +11,14 @@
 </head>
 <body>
   <h1>תחזית ל-3 ימים</h1>
-  <!-- שורת חיפוש: שם עיר + כפתור -->
-  <form id="form"><input id="q" placeholder="שם עיר (באנגלית)" required> <button>חפש</button></form>
+  <!-- שורת חיפוש: שם עיר + בחירת מטבע ידנית + כפתור -->
+  <form id="form">
+    <input id="q" placeholder="שם עיר (באנגלית)" required>
+    <select id="cur"><option>USD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>CHF</option></select>
+    <button>חפש</button>
+  </form>
   <p id="msg"></p>
+  <p id="rate"></p>
   <ul id="list"></ul>
 
 <script>
@@ -35,11 +40,18 @@ function getForecast(lat, lon) {
   return getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto`);
 }
 
+// קריאה 3: שער של שקל אחד במטבע שנבחר (התשובה היא מערך עם אובייקט אחד)
+async function getRate(currency) {
+  const data = await getJson(`https://api.frankfurter.dev/v2/rates?base=ils&quotes=${currency}`);
+  return data[0]?.rate ?? null;
+}
+
 const $ = id => document.getElementById(id);
 
 $("form").onsubmit = async e => {
   e.preventDefault();
   $("list").innerHTML = "";
+  $("rate").textContent = "";
   $("msg").textContent = "טוען...";
   try {
     // קודם הקואורדינטות, ורק אחר כך מזג האוויר
@@ -50,6 +62,9 @@ $("form").onsubmit = async e => {
     // שורה לכל יום: תאריך, מקסימום ומינימום
     $("list").innerHTML = daily.time.map((t, i) =>
       `<li>${t} · מקס׳ ${daily.temperature_2m_max[i]}° · מינ׳ ${daily.temperature_2m_min[i]}°</li>`).join("");
+    // שער המטבע שנבחר, מוצג אחרי התחזית
+    const cur = $("cur").value, rate = await getRate(cur);
+    $("rate").textContent = rate ? `1 ₪ = ${rate} ${cur}` : "השער לא נמצא";
   } catch (err) {
     // כשל בבקשה: מציגים את קוד הסטטוס (או את הודעת הרשת)
     $("msg").textContent = err.message;
